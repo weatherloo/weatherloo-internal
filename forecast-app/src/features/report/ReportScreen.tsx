@@ -74,6 +74,9 @@ export function ReportScreen() {
                 <Link href="/compare" replace asChild>
                   <Text style={s.navLink}>Compare models  ›</Text>
                 </Link>
+                <Link href="/team" replace asChild>
+                  <Text style={s.navLink}>About the team  ›</Text>
+                </Link>
               </View>
             </View>
             {wide ? null : picker}
@@ -136,7 +139,7 @@ const s = StyleSheet.create({
   // zIndex keeps the open model dropdown above the rows below.
   topBar: { flexDirection: "row", justifyContent: "flex-end", alignItems: "center", zIndex: 20 },
   topBarWide: { justifyContent: "space-between", marginBottom: 8 },
-  links: { flexDirection: "row", gap: 18 },
+  links: { flexDirection: "row", flexWrap: "wrap", columnGap: 18 },
   navLink: { color: "#fff", fontFamily: fonts.medium, fontSize: 14, paddingVertical: 6 },
   row: { flexDirection: "row", gap: 16 },
   third: { flex: 1, minWidth: 0 },
