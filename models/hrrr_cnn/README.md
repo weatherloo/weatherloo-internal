@@ -104,6 +104,25 @@ Each stage is idempotent. A month with a manifest is never re-read. The CNN stag
 - **Storage units.** Patches are stored as float16. Pressure is stored in hPa, and precipitation and snowfall in mm/h. In pascals and kg m⁻² s⁻¹ these fields overflow or underflow float16. The first patch extraction (`hrrr_<target>_17_v1`) has this bug; nothing in the pipeline reads it now.
 - **Scoring.** The site export uses the site's canonical `observations_6h_2025.json` truth at 6-hourly leads. `comparison.json` matches pairs against every method's 2025 npz.
 
+## Live forecasts
+
+The evaluated run keeps no weights, so `::checkpoint` retrains each target (same split and seeds) and saves the members' weights and normalization under `/data/processed/regions/<name>/<target>/live/`. It leaves the evaluated outputs alone. On 2026-12-01 the retrain reproduced the 2025 scores: temperature and wind matched to within 0.0001. Soulis precipitation varied slightly from GPU nondeterminism: `pop6` Brier 0.0962 against 0.0930 evaluated, `amt24` RMSE 3.95 against 4.03 mm.
+
+```bash
+modal run models/hrrr_cnn/modal_region.py::checkpoint --region waterloo         # retrain and save (GPU)
+modal run models/hrrr_cnn/modal_region.py::parity --region waterloo --init 2025-06-01T12:00
+modal run models/hrrr_cnn/modal_region.py::live_run --region waterloo --out forecast-app/src/data/live/latest.json
+```
+
+- **Initialization.** The latest 00/06/12/18 UTC run whose 49 leads are all in the catalog at the site.
+- **Inputs.** `live.py` reads the T0 context patch and the site's points from runs T0−24 h to T0, then builds the inputs with the training code (`mos.build`, `precip.build`, `precip.blocks`) and checks the feature names against the checkpoint.
+- **Parity.** `::parity` runs the same code on stored 2025 inputs. It matches the retrain's own predictions to within 0.0003 for temperature and wind and 0.00002 for precipitation.
+- **Observations.**
+  - Soulis uses the UW HOBO 15-min file, parsed exactly like the training labels (identical over all of 2025).
+  - Pearson uses IEM METAR CYYZ, because ECCC climate-hourly lags by about a day. METAR temperature is in whole degrees.
+  - Missing readings stay missing, as in training, and the output records which ones were absent.
+- **Output.** Contract-v1 records for `hrrr_cnn` and raw HRRR go to `live_forecasts/<init>.json` and `latest.json` on the data Volume, and to `--out`.
+
 ## Current results (2025, unseen)
 
 Run on 2026-11-24 with the CNN at both sites; `final.json` holds the full by-lead scores. RMSE over hourly leads 1–48 h; temperature in °C, wind in km/h.

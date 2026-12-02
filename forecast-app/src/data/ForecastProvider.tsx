@@ -40,8 +40,8 @@ export function ForecastProvider({ children }: { children: ReactNode }) {
 
   const station = getStation(stationId);
   const report = useMemo(
-    () => (records.length ? buildReport(records, station, forecastSource.now()) : null),
-    [records, station],
+    () => (records.length ? buildReport(records, station, forecastSource.now(activeModelId)) : null),
+    [records, station, activeModelId],
   );
 
   const value: ForecastState = { activeModelId, setActiveModelId, station, setStationId, records, report, status, error };

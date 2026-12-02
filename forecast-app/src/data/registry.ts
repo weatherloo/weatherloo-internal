@@ -5,8 +5,8 @@ export interface ModelInfo {
   id: string; // matches ForecastRecord.model_id
   label: string;
   family: string;
-  /** Where the records come from: "fixture" today, "api" once the read API is live. */
-  source: "fixture" | "api";
+  /** Where the records come from: "live" (bundled live snapshot, src/data/live), "fixture", or "api". */
+  source: "live" | "fixture" | "api";
   /** One or two sentences: who makes it and what it is. Shown on the compare screen. */
   description?: string;
   /** Benchmark site method id, when a directly comparable historical score exists. */
@@ -22,7 +22,7 @@ export const MODELS: ModelInfo[] = [
     id: "hrrr_interpolated",
     label: "HRRR",
     family: "hrrr",
-    source: "fixture",
+    source: "live",
     benchmarkMethodId: "hrrr_interpolated",
     description: "NOAA's High-Resolution Rapid Refresh: a physics-based model on a 3 km grid over North America, re-run every hour. Interpolated to the station.",
     about: [
@@ -35,14 +35,14 @@ export const MODELS: ModelInfo[] = [
     id: "hrrr_cnn",
     label: "HRRR CNN",
     family: "HRRR station correction",
-    source: "fixture",
-    description: "A bias-adjusted forecast from a neural network that reads HRRR's local forecast and recent nearby observations, and predicts HRRR's error at this station.",
+    source: "live",
+    description: "A bias-adjusted forecast from a neural network that reads HRRR's local forecast and the station's recent observations, and predicts HRRR's error at this station.",
     ours: true,
     about: [
       { title: "What we built", body: "A bias correction layer trained on NOAA's HRRR. The CNN predicts how wrong HRRR will be at this station for each hour ahead, and adds the bias for an adjusted forecast. One model is trained per station, for temperature and wind (and precipitation at Eric D. Soulis station)." },
-      { title: "How we trained it", body: "Target: the observed value minus HRRR's forecast at the station. Inputs: a 17×17 map of 15 HRRR fields around the station (about 50 km), the station's full 0–48 h HRRR trajectory, the three previous HRRR runs and their spread, and recent observations and HRRR errors at the station and its 30 nearest neighbours. Trained on Dec 2020–2023, tuned on 2024." },
+      { title: "How we trained it", body: "Target: the observed value minus HRRR's forecast at the station. Inputs: a 17×17 map of 15 HRRR fields around the station (about 50 km), the station's full 0–48 h HRRR trajectory, the three previous HRRR runs and their spread, and the station's recent observations and HRRR errors. Trained on Dec 2020–2023, tuned on 2024." },
       { title: "Why it works", body: "HRRR inaccuracies in specific sites are systematic. They occur predictibly, given that HRRR generalizes North American climate and misses local details. Those errors repeat whenever certain patterns repeat, so a CNN that captures the local map can learn them. Recent errors also tell it how HRRR is doing today." },
-      { title: "Results (2025, never seen in training)", body: "At Eric D. Soulis, RMSE falls from 2.18 to 1.77 °C for temperature (19% lower) and from 10.86 to 2.73 km/h for wind (75% lower). The forecast shown above is a demo fixture; these scores are taken from real evaluation." },
+      { title: "Results (2025, never seen in training)", body: "At Eric D. Soulis, RMSE falls from 2.18 to 1.77 °C for temperature (19% lower) and from 10.86 to 2.73 km/h for wind (75% lower). The forecast shown above is live, from the latest HRRR run; these scores are taken from real evaluation." },
     ],
   },
   {

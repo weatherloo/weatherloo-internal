@@ -14,7 +14,7 @@ import {
 } from "@/data/benchmark";
 import { useForecast } from "@/data/ForecastProvider";
 import { buildReport, type Report } from "@/data/report";
-import { forecastSource } from "@/data/source";
+import { forecastSource, isLiveModel } from "@/data/source";
 import { MODELS, type ModelInfo } from "@/data/registry";
 import { Card } from "@/components/Card";
 import { SkyBackground } from "@/components/SkyBackground";
@@ -65,7 +65,7 @@ export function CompareScreen() {
       MODELS.map(async (model) => {
         const records: ForecastRecord[] = await forecastSource.load(model.id, station.id);
         if (!records.length) throw new Error(`No forecast fixture is available for ${model.label}`);
-        return { model, report: buildReport(records, station, forecastSource.now()) };
+        return { model, report: buildReport(records, station, forecastSource.now(model.id)) };
       }),
     )
       .then((results) => live && setModels(results))
@@ -90,7 +90,7 @@ export function CompareScreen() {
             <View style={wide ? s.headerWide : s.header}>
               <View style={s.headerText}>
                 <Text style={s.title}>Compare models</Text>
-                <Text style={s.subtitle}>A side-by-side look at this forecast demo.</Text>
+                <Text style={s.subtitle}>A side-by-side look at the live HRRR models and the demo models.</Text>
               </View>
               <View style={[s.variablePicker, glassPill, wide && s.variablePickerWide]}>
                 {VARIABLE_OPTIONS.map((option) => {
@@ -110,9 +110,10 @@ export function CompareScreen() {
               </View>
             </View>
             <Card style={s.noteCard}>
-              <Text style={s.noteTitle}>Illustrative forecasts</Text>
+              <Text style={s.noteTitle}>Live and illustrative forecasts</Text>
               <Text style={s.noteText}>
-                Every forecast line and f024 value is a synthetic demo fixture, not live model output. Historical RMSE
+                HRRR and HRRR CNN are live, from the latest HRRR run; the other models are synthetic demo fixtures from
+                an earlier date, so their lines are not comparable with the live ones. Historical RMSE
                 measures the typical forecast error (lower is better). Scores below are from 2025 at Eric D. Soulis, lead
                 24 h; they are not scores for these demo forecasts. HRRR CNN has no exact f024 score here, so no
                 head-to-head improvement is shown.
@@ -176,7 +177,7 @@ function PrimaryPairCard({
           <Text style={s.modelName}>HRRR vs HRRR CNN</Text>
           <Text style={s.family}>Primary comparison · f024</Text>
         </View>
-        <View style={s.fixtureBadge}><Text style={s.fixtureText}>Demo</Text></View>
+        <View style={s.fixtureBadge}><Text style={s.fixtureText}>{isLiveModel(cnn.model.id) ? "Live" : "Demo"}</Text></View>
       </View>
       {[hrrr, cnn].map(({ model }) => (
         <Text key={model.id} style={s.about}><Text style={s.aboutName}>{model.label}. </Text>{model.description}</Text>
@@ -195,7 +196,7 @@ function PrimaryPairCard({
           : `${stationName} · no exact HRRR CNN f024 score is available. Percent improvement is not calculated.`}
       </Text>
       <View style={s.rule} />
-      <Text style={s.sectionLabel}>Synthetic demo values · f024</Text>
+      <Text style={s.sectionLabel}>{isLiveModel(cnn.model.id) ? "Live forecast" : "Synthetic demo values"} · f024</Text>
       <View style={s.forecastRow}>
         <Metric label="HRRR" value={f024Value(hrrr.report, variable)} />
         <Metric label="HRRR CNN" value={f024Value(cnn.report, variable)} />
@@ -224,15 +225,15 @@ function ModelCard({
           <Text style={s.modelName}>{model.label}</Text>
           <Text style={s.family}>{model.family}</Text>
         </View>
-        <View style={s.fixtureBadge}><Text style={s.fixtureText}>Demo</Text></View>
+        <View style={s.fixtureBadge}><Text style={s.fixtureText}>{isLiveModel(model.id) ? "Live" : "Demo"}</Text></View>
       </View>
       {model.description ? <Text style={s.about}>{model.description}</Text> : null}
 
       <View style={s.benchmarkHeading}>
-        <Text style={s.sectionLabel}>f{String(BENCHMARK_LEAD_HOURS).padStart(3, "0")} forecast · synthetic</Text>
+        <Text style={s.sectionLabel}>f{String(BENCHMARK_LEAD_HOURS).padStart(3, "0")} forecast · {isLiveModel(model.id) ? "live" : "synthetic"}</Text>
         <Text style={s.leadNote}>{VARIABLES[variable].label}</Text>
       </View>
-      <View style={s.forecastRow}><Metric label="Synthetic f024" value={forecastValue} /></View>
+      <View style={s.forecastRow}><Metric label={isLiveModel(model.id) ? "Live f024" : "Synthetic f024"} value={forecastValue} /></View>
 
       <View style={s.rule} />
       <View style={s.benchmarkHeading}>
@@ -355,7 +356,7 @@ function ForecastComparisonChart({ models, variable, tall }: { models: ModelView
         </Svg>
       </Pressable>
       <View style={s.tooltip}>
-        <Text style={s.tooltipHeading}>Synthetic demo values · f{String(selectedLead).padStart(3, "0")}</Text>
+        <Text style={s.tooltipHeading}>Live and demo values · f{String(selectedLead).padStart(3, "0")}</Text>
         <View style={s.tooltipValues}>
           {models.map(({ model, report }, index) => (
             <View key={model.id} style={[s.tooltipItem, tall && s.tooltipItemWide]}>

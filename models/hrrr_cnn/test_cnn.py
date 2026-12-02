@@ -57,7 +57,13 @@ class RunCNNTest(unittest.TestCase):
             out = Path(temp) / "cnn.json"
             report = run_cnn(root / "points", root / "context", root / "stations", "eric_d_soulis", out=out,
                              seeds=1, max_epochs=2, batch_size=256, context=(-3, 0, 3), trajectory=True, wide=True,
-                             variables=list(ALL_VARIABLES[:5]))
+                             variables=list(ALL_VARIABLES[:5]), checkpoint=Path(temp) / "weights.pt")
+            saved = torch.load(Path(temp) / "weights.pt", weights_only=False)
+            self.assertEqual(len(saved["members"]), 1)
+            self.assertEqual(saved["context"], [-3, 0, 3])
+            self.assertEqual(len(saved["norm"]["patch"]["mean"]), 5)
+            self.assertEqual(len(saved["norm"]["scalar"]["mean"]), saved["build_model"]["n_scalars"])
+            build_model(**saved["build_model"]).load_state_dict(saved["members"][0])
             self.assertEqual(report["options"]["context"], [-3, 0, 3])
             self.assertEqual(len(report["options"]["variables"]), 5)
             self.assertTrue(report["train_inits"] > 0 and report["val_inits"] > 0 and report["test_inits"] > 0)
