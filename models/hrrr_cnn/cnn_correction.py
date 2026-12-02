@@ -105,9 +105,10 @@ def build_model(n_channels, n_scalars, width=32, traj_channels=0, wide_channels=
 
 def run_cnn(point_root, patch_root, station_root, target="eric_d_soulis", gbm_export=None, r5_predictions=None,
             out=None, seeds=3, max_epochs=40, patience=5, batch_size=512, context=(0,), trajectory=False,
-            variables=None, wide=False):
+            variables=None, wide=False, checkpoint=None):
     """Train the CNN ensemble; options: context = patch lead offsets, trajectory = site 0..48 h sequence,
-    variables = patch fields to use (default all stored), wide = block-averaged whole-chunk view."""
+    variables = patch fields to use (default all stored), wide = block-averaged whole-chunk view.
+    checkpoint: path to save the members' weights and the normalization statistics for live inference."""
     import torch
 
     data = assemble(point_root, patch_root, station_root, target, wide=wide)
@@ -116,12 +117,14 @@ def run_cnn(point_root, patch_root, station_root, target="eric_d_soulis", gbm_ex
     train_i, val_i, test_i = (np.flatnonzero(split == s) for s in ("train", "val", "test"))
     channels = [data["patch_vars"].index(v) for v in (variables or data["patch_vars"])]
     offsets = torch.tensor(sorted(set(context) | {0}), device=device)
+    norm = {}
 
-    def to_gpu(array, index, sample):
+    def to_gpu(array, index, sample, key):
         """Normalize with training statistics, NaN -> 0, float16 on the device, built in slices."""
         stats = array[sample][:, :, index].astype(np.float32)
         mean = np.nanmean(stats, axis=(0, 1, 3, 4))[None, None, :, None, None]
         std = (np.nanstd(stats, axis=(0, 1, 3, 4)) + 1e-3)[None, None, :, None, None]
+        norm[key] = {"mean": mean.ravel(), "std": std.ravel()}
         out_ = torch.empty((len(array),) + array.shape[1:2] + (len(index),) + array.shape[3:], dtype=torch.float16,
                            device=device)
         for s in range(0, len(array), 256):
@@ -129,8 +132,8 @@ def run_cnn(point_root, patch_root, station_root, target="eric_d_soulis", gbm_ex
             out_[s:s + 256] = torch.from_numpy(np.nan_to_num(block)).half()
         return out_
 
-    patches = to_gpu(data["patches"], channels, train_i[::7])  # [init, lead 0..48, C, H, W]
-    views = to_gpu(data["wide"], list(range(data["wide"].shape[2])), train_i[::7]) if wide else None
+    patches = to_gpu(data["patches"], channels, train_i[::7], "patch")  # [init, lead 0..48, C, H, W]
+    views = to_gpu(data["wide"], list(range(data["wide"].shape[2])), train_i[::7], "wide") if wide else None
     mid = patches.shape[-1] // 2
     traj = patches[:, :, :, mid, mid].transpose(1, 2).contiguous() if trajectory else None  # [init, C, 49]
     s_train = data["scalars"][train_i].reshape(-1, data["scalars"].shape[-1])
@@ -202,7 +205,8 @@ def run_cnn(point_root, patch_root, station_root, target="eric_d_soulis", gbm_ex
                 if stale >= patience:
                     break
         model.load_state_dict(best_state)
-        members.append({"val_loss": best, "test": predict(model, test_i), "val": predict(model, val_i)})
+        members.append({"val_loss": best, "test": predict(model, test_i), "val": predict(model, val_i),
+                        "state": {k: v.cpu() for k, v in best_state.items()}})
     pred_test = (np.mean([m["test"] for m in members], axis=0) * r_std).reshape(-1, 2)  # residual, physical units
     pred_val = (np.mean([m["val"] for m in members], axis=0) * r_std).reshape(-1, 2)
     n_test = len(test_i)
@@ -217,6 +221,20 @@ def run_cnn(point_root, patch_root, station_root, target="eric_d_soulis", gbm_ex
                           "variables": [data["patch_vars"][c] for c in channels]},
               "patch_variables": data["patch_vars"], "scalar_features": data["scalar_names"], "methods": {}}
     val_obs = data["hrrr"][val_i].reshape(-1, 2) + data["residual"][val_i].reshape(-1, 2)
+    if checkpoint:
+        Path(checkpoint).parent.mkdir(parents=True, exist_ok=True)
+        torch.save({
+            "kind": "hrrr_cnn_t2m_wind", "target": target, "outputs": ["t2m", "wind"],
+            "build_model": {"n_channels": n_channels, "n_scalars": int(data["scalars"].shape[-1]),
+                            "traj_channels": int(patches.shape[2]) if trajectory else 0,
+                            "wide_channels": int(views.shape[2]) if wide else 0},
+            "context": offsets.cpu().tolist(), "trajectory": trajectory, "wide": wide,
+            "patch_variables": [data["patch_vars"][c] for c in channels],
+            "wide_variables": data.get("wide_vars"), "scalar_names": data["scalar_names"],
+            "norm": {**norm, "scalar": {"mean": s_mean, "std": s_std}, "residual_std": r_std},
+            "members": [m["state"] for m in members], "seed_val_loss": [m["val_loss"] for m in members],
+            "train_last_init": int(data["inits"][train_i].max()), "val_last_init": int(data["inits"][val_i].max()),
+        }, checkpoint)
     report["val_rmse"] = {v: mos.rmse(((data["hrrr"][val_i].reshape(-1, 2) + pred_val) - val_obs)[:, j] * units[j])
                           for j, v in enumerate(("t2m", "wind"))}
     candidates = {"raw_hrrr": hrrr, "cnn": cnn}

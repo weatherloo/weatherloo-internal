@@ -2,7 +2,7 @@
 
 iOS-Weather-style forecast app for Waterloo (Eric D. Soulis station). Expo / React Native + TypeScript; the same code ships as a static web build via react-native-web. The default model is the HRRR station-correction CNN (`models/hrrr_cnn/`).
 
-> **Data note:** forecast values are **synthetic demo fixtures**, not live forecasts. Model selection and comparison are interactive, but the forecast trajectories are illustrative only. Historical RMSE values on the comparison screen are drawn from the benchmarking site's 2025 aggregates and are not the demo trajectories' scores.
+> **Data note:** **HRRR** and **HRRR CNN** show **live forecasts** from the latest complete HRRR 48 h run, bundled in `src/data/live/latest.json` (see "Live snapshot" below). ECMWF AIFS, GraphCast and Persistence are still **synthetic demo fixtures** from an earlier date; their trajectories are illustrative only. Historical RMSE values on the comparison screen are drawn from the benchmarking site's 2025 aggregates and are not the demo trajectories' scores.
 
 ## Run
 
@@ -67,7 +67,7 @@ The report's "now" is fixed to `2026-11-27T12:00:00Z` for fixtures (`FIXTURE_NOW
 
 The comparison screen plots synthetic temperature and wind trajectories for every app model and shows the synthetic value at f024. These are demo fixtures, not live model output. Historical RMSE is shown separately for exact benchmark methods at Eric D. Soulis in 2025 and lead 24 h. The site aggregate contains one signed forecast error per pair; the app calculates `sqrt(mean(error²))` across valid pairs and shows the count because observations can be missing. RMSE is the typical size of forecast errors in the variable's units; lower is better. These scores are historical results, not scores for the demo fixtures.
 
-HRRR CNN remains demo-only and unscored: no local f024 CNN prediction/checkpoint is available, so the app does not show pooled CNN scores or claim an improvement over HRRR. Regenerate the compact summary from the existing benchmark aggregates with `npm run benchmark-summary`.
+HRRR CNN's forecast is live, but it has no score on this screen: its 2025 evaluation is not in the benchmark aggregates yet, so the app does not show pooled CNN scores or claim an improvement over HRRR here. Regenerate the compact summary from the existing benchmark aggregates with `npm run benchmark-summary`.
 
 **Contract gap:** the v1 schema's `unit` enum only has `degC` and `m/s`. Precipitation needs `fraction` and `mm`, so `src/data/contract.ts` extends the type. The schema in `weatherloo-forecast/contract/` needs a matching bump before live precipitation can be published.
 
@@ -89,6 +89,17 @@ python3 -m venv .venv && .venv/bin/pip install "dynamical-catalog>=0.8.0,<1" pyp
 ```
 
 It reads one to four storage chunks per field from the dynamical.org catalog (tens of MB) and takes a few seconds.
+
+## Live snapshot
+
+`src/data/live/latest.json` holds real records for `hrrr_cnn` and raw HRRR (`hrrr_interpolated`) from one HRRR run, initialized at the latest 00/06/12/18 UTC run with all 48 h available (usually 1–2 h after the run time). It is written by the CNN's live job, which rebuilds the model's inputs from the live HRRR catalog and station observations and runs the saved checkpoints (`models/hrrr_cnn/live.py`). Refresh it, and the map for the same run, from the repository root:
+
+```bash
+modal run models/hrrr_cnn/modal_region.py::live_run --region waterloo --out forecast-app/src/data/live/latest.json
+python pipelines/download/export_hrrr_map.py --init <init_time from latest.json> --out forecast-app/src/data/hrrr-map.json
+```
+
+The report runs on the real clock for live models, held inside the run's first 24 h; past that it shows the run from +24 h and says it needs refreshing. The report also says which station observations the correction had to do without (for example, a wind sensor outage). Raw HRRR's precipitation chance is HRRR's own wet/dry call (≥ 0.2 mm), not a probability.
 
 ## Swapping fixtures for live data
 

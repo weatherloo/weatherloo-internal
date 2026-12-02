@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { MODELS, getModel } from "@/data/registry";
+import { isLiveModel } from "@/data/source";
 import { glass, glassPill } from "@/theme/glass";
 import { fonts, useTheme } from "@/theme/tokens";
 
@@ -45,7 +46,7 @@ export function ModelPicker({ activeModelId, onSelect }: { activeModelId: string
           {active?.label ?? activeModelId}{active?.ours ? <Text style={s.star}> ★</Text> : null}
         </Text>
         <Text style={[s.triggerFamily, { color: theme.muted }]} numberOfLines={1}>{active?.family}</Text>
-        <View style={s.demoTag}><Text style={[s.demoText, { color: theme.muted }]}>Demo</Text></View>
+        <View style={s.demoTag}><Text style={[s.demoText, { color: theme.muted }]}>{isLiveModel(activeModelId) ? "Live" : "Demo"}</Text></View>
         <Text style={[s.chevron, { color: theme.text }]}>{open ? "⌃" : "⌄"}</Text>
       </Pressable>
 
@@ -77,7 +78,7 @@ export function ModelPicker({ activeModelId, onSelect }: { activeModelId: string
                     <Text style={[s.optionLabel, { color: theme.text }]}>
                       {m.label}{m.ours ? <Text style={s.star} accessibilityLabel="built by our team"> ★</Text> : null}
                     </Text>
-                    <Text style={[s.optionFamily, { color: theme.muted }]}>{m.family}</Text>
+                    <Text style={[s.optionFamily, { color: theme.muted }]}>{m.family} · {isLiveModel(m.id) ? "live" : "demo"}</Text>
                   </View>
                   {selected ? <Text style={[s.check, { color: theme.text }]}>✓</Text> : null}
                 </Pressable>
@@ -86,7 +87,7 @@ export function ModelPicker({ activeModelId, onSelect }: { activeModelId: string
           ) : (
             <Text style={[s.empty, { color: theme.muted }]}>No models match “{query}”.</Text>
           )}
-          <Text style={[s.footnote, { color: theme.muted }]}><Text style={s.star}>★</Text> Built by our team · all forecasts are demo fixtures.</Text>
+          <Text style={[s.footnote, { color: theme.muted }]}><Text style={s.star}>★</Text> Built by our team · HRRR and HRRR CNN are live; the others are demo fixtures.</Text>
         </View>
       ) : null}
     </View>

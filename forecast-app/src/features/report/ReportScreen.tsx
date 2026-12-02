@@ -3,6 +3,8 @@ import { Link } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useForecast } from "@/data/ForecastProvider";
 import { getModel } from "@/data/registry";
+import { LIVE } from "@/data/live";
+import { isLiveModel, liveIsStale } from "@/data/source";
 import { conditionLabel, deg, summaryText } from "@/data/narrative";
 import { Card } from "@/components/Card";
 import { DayRow } from "@/components/DayRow";
@@ -44,6 +46,7 @@ export function ReportScreen() {
       <Text style={s.big}>{`${deg(c.temp)}°`}</Text>
       <Text style={[s.cond, { color: theme.muted }]}>{conditionLabel(report)}</Text>
       <Text style={s.hl}>{`H:${deg(report.today.high)}°  L:${deg(report.today.low)}°`}</Text>
+      {isLiveModel(activeModelId) ? <LiveNote modelId={activeModelId} stationId={report.station.id} /> : null}
     </View>
   );
   const hourly = (
@@ -125,6 +128,31 @@ export function ReportScreen() {
   );
 }
 
+const utc = (iso: string) =>
+  new Date(iso).toLocaleString("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short",
+                                          hour: "2-digit", minute: "2-digit" }) + " UTC";
+
+/** Which run the live forecast comes from, and any observations the correction had to do without. */
+function LiveNote({ modelId, stationId }: { modelId: string; stationId: string }) {
+  const inputs = LIVE.inputs[stationId];
+  const lines = [`Live · HRRR run ${utc(LIVE.init_time)} · issued ${utc(LIVE.issued_at)}`];
+  if (liveIsStale()) lines.push("This run is more than a day old; the forecast needs refreshing.");
+  if (modelId === "hrrr_cnn" && inputs) {
+    const missing = [
+      !inputs.obs_t2m_T0 && "temperature",
+      !inputs.obs_wind_T0 && "wind",
+      !inputs.obs_precip_T0 && "precipitation",
+    ].filter(Boolean);
+    if (missing.length)
+      lines.push(`No station ${missing.join(" or ")} reading at the run time; the correction used HRRR and the other readings.`);
+  }
+  return (
+    <View style={s.liveNote}>
+      {lines.map((line) => <Text key={line} style={s.liveText}>{line}</Text>)}
+    </View>
+  );
+}
+
 function Centered({ text }: { text: string }) {
   return (
     <View style={[s.root, { backgroundColor: nightTheme.sky[0], justifyContent: "center", alignItems: "center" }]}>
@@ -155,6 +183,8 @@ const s = StyleSheet.create({
   big: { fontFamily: fonts.thin, fontSize: 120, lineHeight: 132, color: "#fff", marginTop: 2, letterSpacing: -2 },
   cond: { fontFamily: fonts.medium, fontSize: 22, marginTop: 2 },
   hl: { fontFamily: fonts.medium, fontSize: 21, color: "#fff", marginTop: 4 },
+  liveNote: { marginTop: 10, alignItems: "center", gap: 2, maxWidth: 360 },
+  liveText: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 18, color: "rgba(255,255,255,0.75)", textAlign: "center" },
   summary: { fontFamily: fonts.regular, fontSize: 17, lineHeight: 24, color: "#fff" },
   rule: { height: 1, marginVertical: 14 },
 });

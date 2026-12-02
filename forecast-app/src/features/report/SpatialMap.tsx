@@ -97,7 +97,7 @@ export function SpatialMap({ wide, timeZone, now, stationName }: { wide: boolean
       </View>
       <Text style={[s.note, { color: t.muted }]}>
         Real NOAA HRRR output (run {String(run.hour).padStart(2, "0")} UTC, {run.day} {run.monthShort}), 3 km grid. Raw HRRR:
-        our correction only applies at stations, and the station forecast above is a demo fixture.
+        our correction only applies at stations.
       </Text>
     </View>
   );

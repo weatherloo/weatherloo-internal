@@ -82,4 +82,30 @@ for (const [methodId, method] of Object.entries(summary.methods)) {
   }
 }
 
-console.log(`Validated ${fixtureFiles.length} synthetic forecast fixtures and exact 2025 f024 benchmark summaries.`);
+// Live snapshot (models/hrrr_cnn/modal_region.py::live_run): real records, never tagged as demo data.
+const live = JSON.parse(readFileSync(join(appDir, "src/data/live/latest.json"), "utf8"));
+const units = { t2m: "degC", wind_speed: "m/s", pop1: "fraction", pop6: "fraction", amt6: "mm" };
+assert.ok(live.records.length > 0, "live snapshot must have records");
+for (const record of live.records) {
+  const name = `live ${record.model_id}/${record.station_id}/${record.variable}`;
+  assert.equal(record.schema_version, 1, `${name}: schema version`);
+  assert.ok(expectedModelIds.has(record.model_id), `${name}: registered model`);
+  assert.equal(record.init_time, live.init_time, `${name}: one run per snapshot`);
+  assert.ok(Date.parse(record.issued_at) >= Date.parse(record.init_time), `${name}: issued after init`);
+  assert.equal(record.unit, units[record.variable], `${name}: unit`);
+  assert.ok(record.model.tags.includes("live") && !record.model.tags.includes("synthetic_demo"), `${name}: live tag`);
+  assert.ok(record.points.length > 0, `${name}: forecast points`);
+  for (const point of record.points) {
+    assert.ok(Number.isFinite(point.value), `${name}: finite value`);
+    assert.equal(Date.parse(point.valid_time), Date.parse(record.init_time) + point.lead_hours * 3600e3,
+      `${name}: valid time must match init and lead`);
+    if (record.unit === "fraction") assert.ok(point.value >= 0 && point.value <= 1, `${name}: probability`);
+  }
+}
+const liveSoulis = new Set(live.records.filter((r) => r.station_id === "eric_d_soulis").map((r) => `${r.model_id}/${r.variable}`));
+for (const model of ["hrrr_cnn", "hrrr_interpolated"])
+  for (const variable of Object.keys(units))
+    assert.ok(liveSoulis.has(`${model}/${variable}`), `live snapshot lacks ${model}/${variable} at eric_d_soulis`);
+
+console.log(`Validated ${fixtureFiles.length} synthetic forecast fixtures, ${live.records.length} live records ` +
+  `(run ${live.init_time}) and exact 2025 f024 benchmark summaries.`);

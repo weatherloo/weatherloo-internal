@@ -405,7 +405,7 @@ def fit_gbm(X, y, split, kind, seeds=3, pooled_options=(False, True)):
 
 # ----------------------------------------------------------------------------- CNN
 
-def train_cnn(data, patch_root, seeds=3, max_epochs=40, patience=5, batch_size=256, variables=None):
+def train_cnn(data, patch_root, seeds=3, max_epochs=40, patience=5, batch_size=256, variables=None, checkpoint=None):
     """CNN on 6-h blocks at the target. Inputs: the native patch at the block's six leads, the site's
     0-48 h trajectory, and the block-mean scalar features. Heads: six hourly wet logits, a block wet
     logit, six hourly and one block log-mean amount (Tweedie deviance, power 1.5).
@@ -433,7 +433,7 @@ def train_cnn(data, patch_root, seeds=3, max_epochs=40, patience=5, batch_size=2
     row_of = {int(i): k for k, i in enumerate(a)}  # data row -> patch tensor row
     mid = P.shape[-1] // 2
     traj = P[:, :, :, mid, mid].transpose(1, 2).contiguous()
-    Xb, _, yb, _ = blocks(data["X"][:, :, :1], data["names"], data["y"][:, :, :1], data["hrrr"][:, :, :1])
+    Xb, block_names, yb, _ = blocks(data["X"][:, :, :1], data["names"], data["y"][:, :, :1], data["hrrr"][:, :, :1])
     Xb, yb = Xb[:, :, 0], yb[:, :, 0]  # [init, 8, feat], [init, 8]
     yh = data["y"][:, :, 0].reshape(-1, N_BLOCKS, BLOCK)  # [init, 8, 6]
     s_train = Xb[rows["train"]].reshape(-1, Xb.shape[-1])
@@ -519,6 +519,7 @@ def train_cnn(data, patch_root, seeds=3, max_epochs=40, patience=5, batch_size=2
                     break
         model.load_state_dict(best_state)
         members.append({part: predict(model, rows[part]) for part in ("val", "test")})
+        members[-1]["state"] = {k_: v.cpu() for k_, v in best_state.items()}
 
     def decode(raw):
         """Average member probabilities and amounts (seed ensemble of one model)."""
@@ -528,6 +529,20 @@ def train_cnn(data, patch_root, seeds=3, max_epochs=40, patience=5, batch_size=2
         amt6 = np.mean([np.exp(np.clip(m[..., 13], -12, 6)) for m in raw], axis=0)
         return {"pop1": pop1, "pop6": pop6, "amt6": amt6}
 
+    if checkpoint:
+        Path(checkpoint).parent.mkdir(parents=True, exist_ok=True)
+        torch.save({
+            "kind": "hrrr_cnn_precip", "heads": "0-5 hourly wet logits, 6 block wet logit, "
+                                               "7-12 hourly log-mean mm, 13 block log-mean mm",
+            "build_model": {"n_channels": int(P.shape[2] * BLOCK), "n_scalars": int(Xb.shape[-1]),
+                            "traj_channels": int(P.shape[2]), "n_out": 14},
+            "block": BLOCK, "n_blocks": N_BLOCKS, "patch_variables": [meta["variables"][c] for c in channels],
+            "scalar_names": list(block_names), "point_names": list(data["names"]),
+            "norm": {"patch": {"mean": mean.ravel(), "std": std.ravel()},
+                     "scalar": {"mean": s_mean, "std": s_std}},
+            "members": [m["state"] for m in members],
+            "seed_val_loss": [min(h["val_loss"] for h in history if h["seed"] == s_) for s_ in range(seeds)],
+        }, checkpoint)
     out = {}
     for part in ("val", "test"):
         full = {k_: np.full((len(data["inits"]),) + v.shape[1:], np.nan) for k_, v in
@@ -544,7 +559,8 @@ def train_cnn(data, patch_root, seeds=3, max_epochs=40, patience=5, batch_size=2
 
 # ----------------------------------------------------------------------------- study
 
-def run(point_root, station_root, target, k=30, soulis_raw=None, patch_root=None, out=None, seeds=3, with_gbm=False):
+def run(point_root, station_root, target, k=30, soulis_raw=None, patch_root=None, out=None, seeds=3, with_gbm=False,
+        checkpoint=None):
     """Train the precipitation CNN and score 2025 against HRRR and climatology.
 
     with_gbm=True also fits the gradient-boosting experiment models and picks each product's model on 2024
@@ -566,7 +582,7 @@ def run(point_root, station_root, target, k=30, soulis_raw=None, patch_root=None
         for product in ("pop1", "pop6", "amt6"):
             report["gbm"][product]["top_features"] = [(names if product == "pop1" else names_b)[i]
                                                       for i in report["gbm"][product]["top_features"]]
-    cnn_out, report["cnn"] = train_cnn(data, patch_root, seeds=seeds)
+    cnn_out, report["cnn"] = train_cnn(data, patch_root, seeds=seeds, checkpoint=checkpoint)
     preds["cnn"] = {p: np.where(np.isin(split, ["val", "test"])[:, None],
                                 np.where(split[:, None] == "val", cnn_out["val"][p], cnn_out["test"][p]), np.nan)
                     for p in ("pop1", "pop6", "amt6")}

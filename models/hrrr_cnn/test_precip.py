@@ -171,7 +171,13 @@ class ModelSmokeTest(unittest.TestCase):
                                                              "wide_variables": list(WIDE_VARIABLES)}))
             X, names, y, hrrr, split, _ = precip.build(values, inits, ids, list(VARIABLES), meta, times, labels, ids, ids)
             data = {"X": X, "names": names, "y": y, "hrrr": hrrr, "split": split, "inits": inits}
-            out, report = precip.train_cnn(data, temp, seeds=1, max_epochs=2, batch_size=64)
+            out, report = precip.train_cnn(data, temp, seeds=1, max_epochs=2, batch_size=64,
+                                           checkpoint=Path(temp) / "weights.pt")
+            import torch
+            from cnn_correction import build_model
+            saved = torch.load(Path(temp) / "weights.pt", weights_only=False)
+            build_model(**saved["build_model"]).load_state_dict(saved["members"][0])
+            self.assertEqual(len(saved["scalar_names"]), saved["build_model"]["n_scalars"])
         test = split == "test"
         self.assertEqual(out["test"]["pop1"].shape, (len(inits), 48))
         self.assertTrue(np.isfinite(out["test"]["pop6"][test]).all())
